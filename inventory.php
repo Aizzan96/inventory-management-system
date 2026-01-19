@@ -1,106 +1,148 @@
 <?php
 
-define('DATA_FILE', 'inventory.json');
+require_once 'InventoryRepository.php';
+require_once 'InventoryService.php';
 
-if (!file_exists(DATA_FILE)) {
-    file_put_contents(DATA_FILE, json_encode([]));
-}
+/**
+ * Controller Layer - User Interface and Input/Output
+ * Handles all user interaction, input collection, and output formatting.
+ * Delegates business logic to Service layer.
+ * 
+ * Architecture: MVC-inspired pattern adapted for CLI
+ * - Controller: Handles I/O and user flow
+ * - Service: Business logic and validation
+ * - Repository: Data persistence
+ */
+class InventoryController {
+    private $service;
 
-function loadInventory() {
-    return json_decode(file_get_contents(DATA_FILE), true);
-}
-
-function saveInventory($products) {
-    file_put_contents(DATA_FILE, json_encode($products, JSON_PRETTY_PRINT));
-}
-
-function generateId() {
-    return uniqid("SKU");
-}
-
-function addProduct() {
-    $products = loadInventory();
-
-    echo "Enter product name: ";
-    $name = trim(fgets(STDIN));
-
-    echo "Enter quantity: ";
-    $quantity = trim(fgets(STDIN));
-
-    if (!is_numeric($quantity) || $quantity < 0) {
-        echo "Invalid quantity.\n";
-        return;
+    public function __construct(InventoryService $service) {
+        $this->service = $service;
     }
 
-    $products[] = [
-        'id' => generateId(),
-        'name' => $name,
-        'quantity' => (int)$quantity
-    ];
+    public function addProduct(): void {
+        $name = '';
+        while (true) {
+            echo "Enter product name: ";
+            $name = trim(fgets(STDIN));
 
-    saveInventory($products);
-    echo "Product added successfully.\n";
-}
-function viewProducts() {
-    $products = loadInventory();
-
-    if (empty($products)) {
-        echo "No products found.\n";
-        return;
-    }
-
-    foreach ($products as $product) {
-        echo "{$product['id']} | {$product['name']} | Qty: {$product['quantity']}\n";
-    }
-}
-function updateProductQuantity() {
-    $products = loadInventory();
-
-    echo "Enter product ID: ";
-    $id = trim(fgets(STDIN));
-
-    foreach ($products as &$product) {
-        if ($product['id'] === $id) {
-            echo "Enter new quantity: ";
-            $quantity = trim(fgets(STDIN));
-
-            if (!is_numeric($quantity) || $quantity < 0) {
-                echo "Invalid quantity.\n";
-                return;
+            $validation = $this->service->validateProductName($name);
+            if (!$validation['valid']) {
+                echo $validation['message'] . "\n";
+                continue;
             }
 
-            $product['quantity'] = (int)$quantity;
-            saveInventory($products);
-            echo "Quantity updated successfully.\n";
+            break;
+        }
+
+        $quantity = null;
+        while (true) {
+            echo "Enter quantity: ";
+            $quantityInput = trim(fgets(STDIN));
+
+            $validation = $this->service->validateQuantity($quantityInput);
+            if (!$validation['valid']) {
+                echo $validation['message'] . "\n";
+                continue;
+            }
+
+            $quantity = $validation['value'];
+            break;
+        }
+
+        $result = $this->service->addProduct($name, $quantity);
+        echo $result['message'] . "\n";
+    }
+
+    public function viewProducts(): void {
+        $products = $this->service->getAllProducts();
+
+        if (empty($products)) {
+            echo "No products found.\n";
             return;
         }
+
+        echo "\n" . str_repeat("=", 60) . "\n";
+        echo sprintf("%-15s | %-25s | %-10s\n", "Product ID", "Product Name", "Quantity");
+        echo str_repeat("-", 60) . "\n";
+
+        foreach ($products as $product) {
+            echo sprintf("%-15s | %-25s | %-10s\n", 
+                $product['id'], 
+                $product['name'], 
+                $product['quantity']
+            );
+        }
+
+        echo str_repeat("=", 60) . "\n";
+        echo "Total products: " . count($products) . "\n";
     }
 
-    echo "Product not found.\n";
-}
-while (true) {
-    echo "\nInventory Management System\n";
-    echo "1. Add Product\n";
-    echo "2. View Products\n";
-    echo "3. Update Product Quantity\n";
-    echo "4. Exit\n";
-    echo "Choose an option: ";
+    public function updateProductQuantity(): void {
+        $id = '';
+        while (true) {
+            echo "Enter product ID: ";
+            $id = trim(fgets(STDIN));
 
-    $choice = trim(fgets(STDIN));
+            $validation = $this->service->validateProductId($id);
+            if (!$validation['valid']) {
+                echo $validation['message'] . "\n";
+                continue;
+            }
 
-    switch ($choice) {
-        case '1':
-            addProduct();
             break;
-        case '2':
-            viewProducts();
+        }
+
+        $quantity = null;
+        while (true) {
+            echo "Enter new quantity: ";
+            $quantityInput = trim(fgets(STDIN));
+
+            $validation = $this->service->validateQuantity($quantityInput);
+            if (!$validation['valid']) {
+                echo $validation['message'] . "\n";
+                continue;
+            }
+
+            $quantity = $validation['value'];
             break;
-        case '3':
-            updateProductQuantity();
-            break;
-        case '4':
-            exit("Goodbye!\n");
-        default:
-            echo "Invalid option.\n";
+        }
+
+        $result = $this->service->updateProductQuantity($id, $quantity);
+        echo $result['message'] . "\n";
+    }
+
+    public function run(): void {
+        while (true) {
+            echo "\nInventory Management System\n";
+            echo "1. Add Product\n";
+            echo "2. View Products\n";
+            echo "3. Update Product Quantity\n";
+            echo "4. Exit\n";
+            echo "Choose an option: ";
+
+            $choice = trim(fgets(STDIN));
+
+            switch ($choice) {
+                case '1':
+                    $this->addProduct();
+                    break;
+                case '2':
+                    $this->viewProducts();
+                    break;
+                case '3':
+                    $this->updateProductQuantity();
+                    break;
+                case '4':
+                    exit("Goodbye!\n");
+                default:
+                    echo "Invalid option.\n";
+            }
+        }
     }
 }
+
+$repository = new InventoryRepository();
+$service = new InventoryService($repository);
+$controller = new InventoryController($service);
+$controller->run();
